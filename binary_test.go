@@ -244,3 +244,41 @@ func TestBinaryKDBXv4CleanBinaries(t *testing.T) {
 		}
 	}
 }
+
+// KDBX v4 stores binaries as they are, so content which happens to be valid
+// base64 must not be decoded, neither after adding nor after a round trip
+func TestBinaryKDBXv4Base64LikeContent(t *testing.T) {
+	contents := []string{"test", "AAAA", "QUJD", "Hello+world/"}
+
+	db := NewDatabase(WithDatabaseKDBXVersion4())
+	db.Credentials = NewPasswordCredentials(password)
+	entry := NewEntry()
+	for _, content := range contents {
+		binary := db.AddBinary([]byte(content))
+		if got, _ := binary.GetContentString(); got != content {
+			t.Fatalf("Added %q, got %q", content, got)
+		}
+		entry.Binaries = append(entry.Binaries, binary.CreateReference(content))
+	}
+	db.Content.Root.Groups[0].Entries = append(db.Content.Root.Groups[0].Entries, entry)
+	if err := db.LockProtectedEntries(); err != nil {
+		t.Fatal(err)
+	}
+
+	var buffer bytes.Buffer
+	if err := NewEncoder(&buffer).Encode(db); err != nil {
+		t.Fatalf("Failed to encode: %s", err)
+	}
+	decoded := NewDatabase()
+	decoded.Credentials = NewPasswordCredentials(password)
+	if err := NewDecoder(&buffer).Decode(decoded); err != nil {
+		t.Fatalf("Failed to decode: %s", err)
+	}
+	entries := decoded.Content.Root.Groups[0].Entries
+	for _, reference := range entries[len(entries)-1].Binaries {
+		got, _ := decoded.FindBinary(reference.Value.ID).GetContentString()
+		if got != reference.Name {
+			t.Fatalf("After the round trip %q came back as %q", reference.Name, got)
+		}
+	}
+}
