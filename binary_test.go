@@ -2,7 +2,10 @@ package gokeepasslib
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/rand"
+	"encoding/base64"
+	"io"
 	"strconv"
 	"testing"
 )
@@ -241,6 +244,33 @@ func TestBinaryKDBXv4CleanBinaries(t *testing.T) {
 		ref := db.Content.Root.Groups[0].Entries[0].Binaries[i]
 		if ref.Value.ID != i {
 			t.Fatalf("Binary reference is incorrect. Should be `%d`, was '%d'", i, ref.Value.ID)
+		}
+	}
+}
+
+// The compressed content of a KDBX v3.1 binary must be a complete gzip stream
+// in complete base64. KeePassXC reads an incomplete one as an empty attachment
+func TestSetContentKDBXv31CompressedIsComplete(t *testing.T) {
+	db := NewDatabase()
+	for length := 0; length < 64; length++ {
+		content := make([]byte, length)
+		rand.Read(content)
+		binary := db.AddBinary(content)
+
+		compressed, err := base64.StdEncoding.DecodeString(string(binary.Content))
+		if err != nil {
+			t.Fatalf("Length %d: content is not complete base64: %s", length, err)
+		}
+		reader, err := gzip.NewReader(bytes.NewReader(compressed))
+		if err != nil {
+			t.Fatalf("Length %d: %s", length, err)
+		}
+		decompressed, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatalf("Length %d: %s", length, err)
+		}
+		if !bytes.Equal(decompressed, content) {
+			t.Fatalf("Length %d: decompressed content differs", length)
 		}
 	}
 }

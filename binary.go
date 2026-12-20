@@ -174,15 +174,21 @@ func (b *Binary) SetContent(c []byte) error {
 		writer = base64.NewEncoder(base64.StdEncoding, buff)
 	}
 
+	// The base64 encoder has to be closed after the gzip writer, or the last
+	// bytes of the compressed content are lost
+	writers := []io.WriteCloser{writer}
 	if b.Compressed.Bool && !b.isStreamProtected() {
 		writer = gzip.NewWriter(writer)
+		writers = append([]io.WriteCloser{writer}, writers...)
 	}
 	_, err := writer.Write(c)
 	if err != nil {
 		return err
 	}
-	if err := writer.Close(); err != nil {
-		return err
+	for _, w := range writers {
+		if err := w.Close(); err != nil {
+			return err
+		}
 	}
 	b.Content = buff.Bytes()
 
