@@ -62,7 +62,9 @@ func (c *DBCredentials) buildTransformedKey(db *Database) ([]byte, error) {
 			return nil, fmt.Errorf("%w: kdf parameters are missing", ErrCorruptedDatabase)
 		}
 
-		if reflect.DeepEqual(db.Header.FileHeaders.KdfParameters.UUID, KdfArgon2) {
+		kdf := db.Header.FileHeaders.KdfParameters.UUID
+		argon2d := reflect.DeepEqual(kdf, KdfArgon2)
+		if argon2d || reflect.DeepEqual(kdf, KdfArgon2id) {
 			iterations := uint32(db.Header.FileHeaders.KdfParameters.Iterations)
 			parallelism := uint8(db.Header.FileHeaders.KdfParameters.Parallelism)
 
@@ -76,8 +78,12 @@ func (c *DBCredentials) buildTransformedKey(db *Database) ([]byte, error) {
 				)
 			}
 
-			// Argon 2
-			transformedKey = argon2.DKey(
+			// Argon2d and Argon2id take the same parameters
+			deriveKey := argon2.IDKey
+			if argon2d {
+				deriveKey = argon2.DKey
+			}
+			transformedKey = deriveKey(
 				transformedKey, // Master key
 				db.Header.FileHeaders.KdfParameters.Salt[:], // Salt
 				iterations, // Time cost
